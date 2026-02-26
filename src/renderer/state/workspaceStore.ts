@@ -1,30 +1,53 @@
 import { create } from 'zustand';
-import type { Workspace } from '../../shared/ipcSchemas';
+import type { WorkspaceRef } from '../../shared/ipcSchemas';
 import { getBridgeErrorCode } from './helpers';
 
 interface WorkspaceState {
   initialized: boolean;
-  workspaces: Workspace[];
-  bootstrap: () => Promise<void>;
-  addWorkspace: () => Promise<Workspace | null>;
+  workspaces: WorkspaceRef[];
+  activeWorkspaceId: string | null;
+  loadWorkspaces: () => Promise<void>;
+  importWorkspace: () => Promise<WorkspaceRef | null>;
+  setActiveWorkspace: (workspaceId: string) => void;
 }
 
-export const useWorkspaceStore = create<WorkspaceState>((set) => ({
+function resolveActiveWorkspace(
+  workspaces: WorkspaceRef[],
+  currentActiveWorkspaceId: string | null,
+): string | null {
+  if (currentActiveWorkspaceId && workspaces.some((workspace) => workspace.id === currentActiveWorkspaceId)) {
+    return currentActiveWorkspaceId;
+  }
+
+  return workspaces[0]?.id ?? null;
+}
+
+export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   initialized: false,
   workspaces: [],
+  activeWorkspaceId: null,
 
-  bootstrap: async () => {
-    const workspaces = await window.scratchpad.getWorkspaces();
-    set({ initialized: true, workspaces });
+  loadWorkspaces: async () => {
+    const workspaces = await window.codeHelm.listWorkspaces();
+
+    set((state) => ({
+      initialized: true,
+      workspaces,
+      activeWorkspaceId: resolveActiveWorkspace(workspaces, state.activeWorkspaceId),
+    }));
   },
 
-  addWorkspace: async () => {
+  importWorkspace: async () => {
     try {
-      const workspace = await window.scratchpad.selectWorkspace();
+      const workspace = await window.codeHelm.importWorkspace();
 
-      set((state) => ({
-        workspaces: [workspace, ...state.workspaces.filter((item) => item.id !== workspace.id)],
-      }));
+      set((state) => {
+        const nextWorkspaces = [workspace, ...state.workspaces.filter((item) => item.id !== workspace.id)];
+        return {
+          workspaces: nextWorkspaces,
+          activeWorkspaceId: workspace.id,
+        };
+      });
 
       return workspace;
     } catch (error) {
@@ -33,5 +56,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
       }
       throw error;
     }
+  },
+
+  setActiveWorkspace: (workspaceId) => {
+    const exists = get().workspaces.some((workspace) => workspace.id === workspaceId);
+    if (!exists) {
+      return;
+    }
+
+    set({ activeWorkspaceId: workspaceId });
   },
 }));

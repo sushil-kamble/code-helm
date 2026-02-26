@@ -1,16 +1,16 @@
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { workspaceSchema, type Workspace } from '../../shared/ipcSchemas';
+import { workspaceRefSchema, type WorkspaceRef } from '../../shared/ipcSchemas';
 import type { StorageService } from './StorageService';
 
 export class WorkspaceService {
   constructor(private readonly storage: StorageService) {}
 
-  list(): Workspace[] {
+  list(): WorkspaceRef[] {
     return this.storage.getWorkspaces();
   }
 
-  findById(workspaceId: string): Workspace {
+  findById(workspaceId: string): WorkspaceRef {
     const workspaces = this.list();
     const workspace = workspaces.find((item) => item.id === workspaceId);
     if (!workspace) {
@@ -19,7 +19,7 @@ export class WorkspaceService {
     return workspace;
   }
 
-  add(workspacePath: string): Workspace {
+  add(workspacePath: string): WorkspaceRef {
     const workspace = this.createFromPath(workspacePath);
     const existing = this.list();
     const deduped = [workspace, ...existing.filter((item) => item.id !== workspace.id)];
@@ -27,9 +27,9 @@ export class WorkspaceService {
     return workspace;
   }
 
-  private createFromPath(workspacePath: string): Workspace {
+  private createFromPath(workspacePath: string): WorkspaceRef {
     const resolvedPath = path.resolve(workspacePath);
-    return workspaceSchema.parse({
+    return workspaceRefSchema.parse({
       id: this.idFromPath(resolvedPath),
       name: path.basename(resolvedPath),
       path: resolvedPath,

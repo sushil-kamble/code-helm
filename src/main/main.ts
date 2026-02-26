@@ -3,26 +3,23 @@ import path from 'node:path';
 import started from 'electron-squirrel-startup';
 import { StorageService } from './services/StorageService';
 import { WorkspaceService } from './services/WorkspaceService';
-import { NoteService } from './services/NoteService';
-import { SettingsService } from './services/SettingsService';
+import { CodexAppServerService } from './services/CodexAppServerService';
 import { registerIpcHandlers } from './ipc/handlers';
 
 if (started) {
   app.quit();
 }
 
-// — Service initialization ——————————————————————————————
 const storageService = new StorageService();
 const workspaceService = new WorkspaceService(storageService);
-const noteService = new NoteService();
-const settingsService = new SettingsService(storageService);
+const codexAppServerService = new CodexAppServerService();
 
 const createMainWindow = (): BrowserWindow => {
   const window = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 960,
-    minHeight: 640,
+    width: 1360,
+    height: 860,
+    minWidth: 1100,
+    minHeight: 700,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -60,7 +57,8 @@ const createMainWindow = (): BrowserWindow => {
 };
 
 app.on('ready', () => {
-  registerIpcHandlers({ workspaceService, noteService, settingsService });
+  registerIpcHandlers({ workspaceService, codexAppServerService });
+  void codexAppServerService.warmup();
   createMainWindow();
 });
 
@@ -68,6 +66,10 @@ app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) {
     createMainWindow();
   }
+});
+
+app.on('before-quit', () => {
+  codexAppServerService.dispose();
 });
 
 app.on('window-all-closed', () => {

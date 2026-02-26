@@ -1,8 +1,6 @@
 import { createHashRouter } from 'react-router-dom';
 import App from '@/App';
-import Home from '@/routes/Home';
-import Workspace from '@/routes/Workspace';
-import Settings from '@/routes/Settings';
+import Chat from '@/routes/Chat';
 
 export const router = createHashRouter([
   {
@@ -11,15 +9,7 @@ export const router = createHashRouter([
     children: [
       {
         index: true,
-        element: <Home />,
-      },
-      {
-        path: 'workspace/:workspaceId',
-        element: <Workspace />,
-      },
-      {
-        path: 'settings',
-        element: <Settings />,
+        element: <Chat />,
       },
     ],
   },

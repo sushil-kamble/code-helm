@@ -1,9 +1,8 @@
 import ElectronStore from 'electron-store';
-import { settingsSchema, workspaceSchema, type Settings, type Workspace } from '../../shared/ipcSchemas';
+import { workspaceRefSchema, type WorkspaceRef } from '../../shared/ipcSchemas';
 
 interface PersistedState {
-  settings: Settings;
-  workspaces: Workspace[];
+  workspaces: WorkspaceRef[];
 }
 
 interface TypedStore<T extends object> {
@@ -12,10 +11,6 @@ interface TypedStore<T extends object> {
 }
 
 const defaults: PersistedState = {
-  settings: {
-    openAtLogin: false,
-    theme: 'light',
-  },
   workspaces: [],
 };
 
@@ -29,24 +24,16 @@ export class StorageService {
 
   constructor() {
     this.store = new StoreCtor<PersistedState>({
-      name: 'workspace-scratchpad',
+      name: 'code-helm',
       defaults,
     });
   }
 
-  getSettings(): Settings {
-    return settingsSchema.parse(this.store.get('settings') ?? defaults.settings);
+  getWorkspaces(): WorkspaceRef[] {
+    return workspaceRefSchema.array().parse(this.store.get('workspaces') ?? []);
   }
 
-  setSettings(settings: Settings): void {
-    this.store.set('settings', settingsSchema.parse(settings));
-  }
-
-  getWorkspaces(): Workspace[] {
-    return workspaceSchema.array().parse(this.store.get('workspaces') ?? []);
-  }
-
-  setWorkspaces(workspaces: Workspace[]): void {
-    this.store.set('workspaces', workspaceSchema.array().parse(workspaces));
+  setWorkspaces(workspaces: WorkspaceRef[]): void {
+    this.store.set('workspaces', workspaceRefSchema.array().parse(workspaces));
   }
 }

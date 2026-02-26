@@ -1,8 +1,8 @@
-import type { ScratchpadApi } from '../shared/ipcSchemas';
+import type { CodeHelmApi } from '../shared/ipcSchemas';
 
 declare global {
   interface Window {
-    scratchpad: ScratchpadApi;
+    codeHelm: CodeHelmApi;
   }
 }
 

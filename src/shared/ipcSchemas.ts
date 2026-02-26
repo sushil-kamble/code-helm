@@ -1,48 +1,153 @@
 import { z } from 'zod';
 
 export const ipcChannels = {
-  selectWorkspace: 'scratchpad:selectWorkspace',
-  getWorkspaces: 'scratchpad:getWorkspaces',
-  listNotes: 'scratchpad:listNotes',
-  readNote: 'scratchpad:readNote',
-  saveNote: 'scratchpad:saveNote',
-  createNote: 'scratchpad:createNote',
-  searchNotes: 'scratchpad:searchNotes',
-  getSettings: 'scratchpad:getSettings',
-  updateSettings: 'scratchpad:updateSettings',
+  importWorkspace: 'code-helm:workspace:import',
+  listWorkspaces: 'code-helm:workspace:list',
+  listThreads: 'code-helm:thread:list',
+  readThread: 'code-helm:thread:read',
+  startTurn: 'code-helm:turn:start',
+  interruptTurn: 'code-helm:turn:interrupt',
 } as const;
 
-export const themeSchema = z.enum(['light', 'dark']);
+export const ipcEvents = {
+  streamEvent: 'code-helm:stream:event',
+} as const;
 
-export const workspaceSchema = z.object({
+export const roleSchema = z.enum(['user', 'assistant']);
+
+export const workspaceRefSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   path: z.string().min(1),
 });
 
-export const noteSummarySchema = z.object({
+export const threadSummarySchema = z.object({
   id: z.string().min(1),
-  filename: z.string().min(1),
-  updatedAt: z.string().datetime(),
+  preview: z.string(),
+  createdAt: z.number().int().nonnegative(),
+  updatedAt: z.number().int().nonnegative(),
 });
 
-export const noteDetailSchema = z.object({
+export const chatMessageSchema = z.object({
   id: z.string().min(1),
-  filename: z.string().min(1),
-  content: z.string(),
+  role: roleSchema,
+  text: z.string(),
 });
 
-export const noteCreatedSchema = z.object({
-  id: z.string().min(1),
-  filename: z.string().min(1),
+export const listThreadsInputSchema = z.object({
+  workspaceId: z.string().min(1),
+  cursor: z.string().nullable().optional(),
 });
 
-export const settingsSchema = z.object({
-  openAtLogin: z.boolean(),
-  theme: themeSchema,
+export const threadListResponseSchema = z.object({
+  data: threadSummarySchema.array(),
+  nextCursor: z.string().nullable(),
 });
 
-export const settingsUpdateSchema = settingsSchema.partial();
+export const readThreadInputSchema = z.object({
+  workspaceId: z.string().min(1),
+  threadId: z.string().min(1),
+});
+
+export const readThreadResponseSchema = z.object({
+  threadId: z.string().min(1),
+  messages: chatMessageSchema.array(),
+});
+
+export const startTurnInputSchema = z.object({
+  workspaceId: z.string().min(1),
+  threadId: z.string().nullable(),
+  prompt: z.string().min(1),
+});
+
+export const startTurnAckSchema = z.object({
+  streamId: z.string().min(1),
+  threadId: z.string().min(1),
+});
+
+export const interruptTurnInputSchema = z.object({
+  streamId: z.string().min(1),
+});
+
+export const interruptTurnResponseSchema = z.object({
+  interrupted: z.boolean(),
+});
+
+export const streamEventSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('thread_started'),
+    threadId: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal('turn_started'),
+    turnId: z.string().min(1).optional(),
+  }),
+  z.object({
+    type: z.literal('assistant_delta'),
+    itemId: z.string().min(1),
+    delta: z.string(),
+  }),
+  z.object({
+    type: z.literal('assistant_final'),
+    itemId: z.string().min(1),
+    text: z.string(),
+  }),
+  z.object({
+    type: z.literal('item_started'),
+    itemId: z.string().min(1),
+    itemType: z.string().min(1),
+    summary: z.string(),
+  }),
+  z.object({
+    type: z.literal('item_completed'),
+    itemId: z.string().min(1),
+    itemType: z.string().min(1),
+    summary: z.string(),
+  }),
+  z.object({
+    type: z.literal('plan_delta'),
+    itemId: z.string().min(1),
+    delta: z.string(),
+  }),
+  z.object({
+    type: z.literal('reasoning_summary_delta'),
+    itemId: z.string().min(1),
+    summaryIndex: z.number().int().nonnegative(),
+    delta: z.string(),
+  }),
+  z.object({
+    type: z.literal('command_output_delta'),
+    itemId: z.string().min(1),
+    delta: z.string(),
+  }),
+  z.object({
+    type: z.literal('activity'),
+    method: z.string().min(1),
+    message: z.string().min(1),
+    itemId: z.string().min(1).optional(),
+    itemType: z.string().min(1).optional(),
+  }),
+  z.object({
+    type: z.literal('turn_completed'),
+    status: z.enum(['completed', 'interrupted']),
+  }),
+  z.object({
+    type: z.literal('turn_failed'),
+    message: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal('error'),
+    message: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal('stream_closed'),
+  }),
+]);
+
+export const streamEnvelopeSchema = z.object({
+  streamId: z.string().min(1),
+  event: streamEventSchema,
+});
 
 export const structuredErrorSchema = z.object({
   code: z.string().min(1),
@@ -50,52 +155,28 @@ export const structuredErrorSchema = z.object({
   details: z.unknown().optional(),
 });
 
-export const workspaceIdInputSchema = z.object({
-  workspaceId: z.string().min(1),
-});
-
-export const readNoteInputSchema = z.object({
-  workspaceId: z.string().min(1),
-  noteId: z.string().min(1),
-});
-
-export const saveNoteInputSchema = z.object({
-  workspaceId: z.string().min(1),
-  noteId: z.string().min(1),
-  content: z.string(),
-});
-
-export const createNoteInputSchema = z.object({
-  workspaceId: z.string().min(1),
-  filename: z.string().min(1),
-});
-
-export const searchNotesInputSchema = z.object({
-  workspaceId: z.string().min(1),
-  query: z.string(),
-});
-
-export const updateSettingsInputSchema = z.object({
-  settings: settingsUpdateSchema,
-});
-
-export type Theme = z.infer<typeof themeSchema>;
-export type Workspace = z.infer<typeof workspaceSchema>;
-export type NoteSummary = z.infer<typeof noteSummarySchema>;
-export type NoteDetail = z.infer<typeof noteDetailSchema>;
-export type NoteCreated = z.infer<typeof noteCreatedSchema>;
-export type Settings = z.infer<typeof settingsSchema>;
-export type SettingsUpdate = z.infer<typeof settingsUpdateSchema>;
+export type Role = z.infer<typeof roleSchema>;
+export type WorkspaceRef = z.infer<typeof workspaceRefSchema>;
+export type ThreadSummary = z.infer<typeof threadSummarySchema>;
+export type ChatMessage = z.infer<typeof chatMessageSchema>;
+export type ListThreadsInput = z.infer<typeof listThreadsInputSchema>;
+export type ThreadListResponse = z.infer<typeof threadListResponseSchema>;
+export type ReadThreadInput = z.infer<typeof readThreadInputSchema>;
+export type ReadThreadResponse = z.infer<typeof readThreadResponseSchema>;
+export type StartTurnInput = z.infer<typeof startTurnInputSchema>;
+export type StartTurnAck = z.infer<typeof startTurnAckSchema>;
+export type InterruptTurnInput = z.infer<typeof interruptTurnInputSchema>;
+export type InterruptTurnResponse = z.infer<typeof interruptTurnResponseSchema>;
+export type StreamEvent = z.infer<typeof streamEventSchema>;
+export type StreamEnvelope = z.infer<typeof streamEnvelopeSchema>;
 export type StructuredError = z.infer<typeof structuredErrorSchema>;
 
-export interface ScratchpadApi {
-  selectWorkspace: () => Promise<Workspace>;
-  getWorkspaces: () => Promise<Workspace[]>;
-  listNotes: (workspaceId: string) => Promise<NoteSummary[]>;
-  readNote: (workspaceId: string, noteId: string) => Promise<NoteDetail>;
-  saveNote: (workspaceId: string, noteId: string, content: string) => Promise<boolean>;
-  createNote: (workspaceId: string, filename: string) => Promise<NoteCreated>;
-  searchNotes: (workspaceId: string, query: string) => Promise<NoteSummary[]>;
-  getSettings: () => Promise<Settings>;
-  updateSettings: (partialSettings: SettingsUpdate) => Promise<Settings>;
+export interface CodeHelmApi {
+  listWorkspaces: () => Promise<WorkspaceRef[]>;
+  importWorkspace: () => Promise<WorkspaceRef>;
+  listThreads: (workspaceId: string, cursor?: string | null) => Promise<ThreadListResponse>;
+  readThread: (workspaceId: string, threadId: string) => Promise<ReadThreadResponse>;
+  startTurn: (input: StartTurnInput) => Promise<StartTurnAck>;
+  interruptTurn: (streamId: string) => Promise<InterruptTurnResponse>;
+  onStreamEvent: (listener: (payload: StreamEnvelope) => void) => () => void;
 }

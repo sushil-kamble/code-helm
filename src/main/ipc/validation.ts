@@ -35,12 +35,12 @@ export const toStructuredError = (error: unknown): StructuredError => {
 export const withValidation = <TInput, TOutput>(
   inputSchema: z.ZodType<TInput>,
   outputSchema: z.ZodType<TOutput>,
-  handler: (input: TInput) => Promise<TOutput>,
+  handler: (input: TInput, event?: Electron.IpcMainInvokeEvent) => Promise<TOutput>,
 ) => {
-  return async (_event: Electron.IpcMainInvokeEvent, rawInput: unknown): Promise<TOutput> => {
+  return async (event: Electron.IpcMainInvokeEvent, rawInput: unknown): Promise<TOutput> => {
     try {
       const input = inputSchema.parse(rawInput);
-      const result = await handler(input);
+      const result = await handler(input, event);
       return outputSchema.parse(result);
     } catch (error) {
       const structuredError = toStructuredError(error);

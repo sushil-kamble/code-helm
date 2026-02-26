@@ -1,20 +1,20 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { z } from 'zod';
 import {
-  createNoteInputSchema,
+  interruptTurnInputSchema,
+  interruptTurnResponseSchema,
   ipcChannels,
-  noteCreatedSchema,
-  noteDetailSchema,
-  noteSummarySchema,
-  readNoteInputSchema,
-  saveNoteInputSchema,
-  searchNotesInputSchema,
-  settingsSchema,
+  ipcEvents,
+  listThreadsInputSchema,
+  readThreadInputSchema,
+  readThreadResponseSchema,
+  startTurnAckSchema,
+  startTurnInputSchema,
+  streamEnvelopeSchema,
   structuredErrorSchema,
-  updateSettingsInputSchema,
-  workspaceIdInputSchema,
-  workspaceSchema,
-  type ScratchpadApi,
+  threadListResponseSchema,
+  workspaceRefSchema,
+  type CodeHelmApi,
   type StructuredError,
 } from '../shared/ipcSchemas';
 
@@ -61,45 +61,49 @@ const invoke = async <TInput, TOutput>(
   }
 };
 
-const api: ScratchpadApi = {
-  selectWorkspace: () =>
-    invoke(ipcChannels.selectWorkspace, undefined, z.undefined(), workspaceSchema),
-  getWorkspaces: () =>
-    invoke(ipcChannels.getWorkspaces, undefined, z.undefined(), workspaceSchema.array()),
-  listNotes: (workspaceId) =>
-    invoke(ipcChannels.listNotes, { workspaceId }, workspaceIdInputSchema, noteSummarySchema.array()),
-  readNote: (workspaceId, noteId) =>
-    invoke(ipcChannels.readNote, { workspaceId, noteId }, readNoteInputSchema, noteDetailSchema),
-  saveNote: (workspaceId, noteId, content) =>
+const api: CodeHelmApi = {
+  listWorkspaces: () =>
+    invoke(ipcChannels.listWorkspaces, undefined, z.undefined(), workspaceRefSchema.array()),
+  importWorkspace: () =>
+    invoke(ipcChannels.importWorkspace, undefined, z.undefined(), workspaceRefSchema),
+  listThreads: (workspaceId, cursor) =>
     invoke(
-      ipcChannels.saveNote,
-      { workspaceId, noteId, content },
-      saveNoteInputSchema,
-      z.boolean(),
+      ipcChannels.listThreads,
+      { workspaceId, cursor: cursor ?? null },
+      listThreadsInputSchema,
+      threadListResponseSchema,
     ),
-  createNote: (workspaceId, filename) =>
+  readThread: (workspaceId, threadId) =>
     invoke(
-      ipcChannels.createNote,
-      { workspaceId, filename },
-      createNoteInputSchema,
-      noteCreatedSchema,
+      ipcChannels.readThread,
+      { workspaceId, threadId },
+      readThreadInputSchema,
+      readThreadResponseSchema,
     ),
-  searchNotes: (workspaceId, query) =>
+  startTurn: (input) =>
+    invoke(ipcChannels.startTurn, input, startTurnInputSchema, startTurnAckSchema),
+  interruptTurn: (streamId) =>
     invoke(
-      ipcChannels.searchNotes,
-      { workspaceId, query },
-      searchNotesInputSchema,
-      noteSummarySchema.array(),
+      ipcChannels.interruptTurn,
+      { streamId },
+      interruptTurnInputSchema,
+      interruptTurnResponseSchema,
     ),
-  getSettings: () => invoke(ipcChannels.getSettings, undefined, z.undefined(), settingsSchema),
-  updateSettings: (partialSettings) =>
-    invoke(
-      ipcChannels.updateSettings,
-      { settings: partialSettings },
-      updateSettingsInputSchema,
-      settingsSchema,
-    ),
+  onStreamEvent: (listener) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, payload: unknown) => {
+      try {
+        const parsed = streamEnvelopeSchema.parse(payload);
+        listener(parsed);
+      } catch (error) {
+        console.warn('[code-helm][stream] Ignoring invalid stream payload', error);
+      }
+    };
+
+    ipcRenderer.on(ipcEvents.streamEvent, wrapped);
+    return () => {
+      ipcRenderer.removeListener(ipcEvents.streamEvent, wrapped);
+    };
+  },
 };
 
-// Preload keeps privileged APIs in the main process and exposes a narrow, typed bridge.
-contextBridge.exposeInMainWorld('scratchpad', api);
+contextBridge.exposeInMainWorld('codeHelm', api);

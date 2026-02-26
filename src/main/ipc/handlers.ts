@@ -1,54 +1,50 @@
+import { randomUUID } from 'node:crypto';
 import { dialog, ipcMain } from 'electron';
 import { z } from 'zod';
 import {
-  createNoteInputSchema,
+  interruptTurnInputSchema,
+  interruptTurnResponseSchema,
   ipcChannels,
-  noteCreatedSchema,
-  noteDetailSchema,
-  noteSummarySchema,
-  readNoteInputSchema,
-  saveNoteInputSchema,
-  searchNotesInputSchema,
-  settingsSchema,
-  updateSettingsInputSchema,
-  workspaceIdInputSchema,
-  workspaceSchema,
+  ipcEvents,
+  listThreadsInputSchema,
+  readThreadInputSchema,
+  readThreadResponseSchema,
+  startTurnAckSchema,
+  startTurnInputSchema,
+  streamEnvelopeSchema,
+  threadListResponseSchema,
+  workspaceRefSchema,
 } from '../../shared/ipcSchemas';
 import type { WorkspaceService } from '../services/WorkspaceService';
-import type { NoteService } from '../services/NoteService';
-import type { SettingsService } from '../services/SettingsService';
+import type { CodexAppServerService } from '../services/CodexAppServerService';
 import { IpcError, withValidation } from './validation';
 
 const unknownPayloadSchema = z.unknown().optional();
 
 export interface HandlerDependencies {
   workspaceService: WorkspaceService;
-  noteService: NoteService;
-  settingsService: SettingsService;
+  codexAppServerService: CodexAppServerService;
 }
 
 export const registerIpcHandlers = ({
   workspaceService,
-  noteService,
-  settingsService,
+  codexAppServerService,
 }: HandlerDependencies): void => {
   const channels = Object.values(ipcChannels);
   for (const channel of channels) {
     ipcMain.removeHandler(channel);
   }
 
-  // — Workspace ——————————————————————————————————————————
-
   ipcMain.handle(
-    ipcChannels.selectWorkspace,
-    withValidation(unknownPayloadSchema, workspaceSchema, async () => {
+    ipcChannels.importWorkspace,
+    withValidation(unknownPayloadSchema, workspaceRefSchema, async () => {
       const result = await dialog.showOpenDialog({
-        title: 'Select workspace folder',
+        title: 'Import project folder',
         properties: ['openDirectory'],
       });
 
       if (result.canceled || result.filePaths.length === 0) {
-        throw new IpcError('USER_CANCELED', 'Workspace selection canceled by user');
+        throw new IpcError('USER_CANCELED', 'Workspace import canceled by user');
       }
 
       return workspaceService.add(result.filePaths[0]);
@@ -56,67 +52,85 @@ export const registerIpcHandlers = ({
   );
 
   ipcMain.handle(
-    ipcChannels.getWorkspaces,
-    withValidation(unknownPayloadSchema, workspaceSchema.array(), async () => {
+    ipcChannels.listWorkspaces,
+    withValidation(unknownPayloadSchema, workspaceRefSchema.array(), async () => {
       return workspaceService.list();
     }),
   );
 
-  // — Notes —————————————————————————————————————————————
-
   ipcMain.handle(
-    ipcChannels.listNotes,
-    withValidation(workspaceIdInputSchema, noteSummarySchema.array(), async ({ workspaceId }) => {
+    ipcChannels.listThreads,
+    withValidation(listThreadsInputSchema, threadListResponseSchema, async ({ workspaceId, cursor }) => {
       const workspace = workspaceService.findById(workspaceId);
-      return noteService.list(workspace.path);
+      return await codexAppServerService.listThreadsByCwd(workspace.path, cursor ?? null);
     }),
   );
 
   ipcMain.handle(
-    ipcChannels.readNote,
-    withValidation(readNoteInputSchema, noteDetailSchema, async ({ workspaceId, noteId }) => {
-      const workspace = workspaceService.findById(workspaceId);
-      return noteService.read(workspace.path, noteId);
+    ipcChannels.readThread,
+    withValidation(readThreadInputSchema, readThreadResponseSchema, async ({ workspaceId, threadId }) => {
+      workspaceService.findById(workspaceId);
+      return await codexAppServerService.readThread(threadId);
     }),
   );
 
   ipcMain.handle(
-    ipcChannels.saveNote,
-    withValidation(saveNoteInputSchema, z.boolean(), async ({ workspaceId, noteId, content }) => {
-      const workspace = workspaceService.findById(workspaceId);
-      return noteService.save(workspace.path, noteId, content);
-    }),
+    ipcChannels.startTurn,
+    withValidation(
+      startTurnInputSchema,
+      startTurnAckSchema,
+      async ({ workspaceId, threadId, prompt }, event) => {
+        if (!event) {
+          throw new IpcError('INTERNAL_ERROR', 'Missing IPC event context for stream subscription');
+        }
+
+        const trimmedPrompt = prompt.trim();
+        if (!trimmedPrompt) {
+          throw new IpcError('VALIDATION_ERROR', 'Prompt is required');
+        }
+
+        const workspace = workspaceService.findById(workspaceId);
+        const streamId = randomUUID();
+
+        const emit = (streamEvent: z.infer<typeof streamEnvelopeSchema>['event']) => {
+          if (event.sender.isDestroyed()) {
+            return;
+          }
+
+          const payload = {
+            streamId,
+            event: streamEvent,
+          };
+
+          const validated = streamEnvelopeSchema.parse(payload);
+          event.sender.send(ipcEvents.streamEvent, validated);
+        };
+
+        const prepared = await codexAppServerService.prepareTurn({
+          streamId,
+          cwd: workspace.path,
+          threadId,
+          emit,
+        });
+
+        void codexAppServerService.runTurn({
+          streamId,
+          prompt: trimmedPrompt,
+          cwd: workspace.path,
+        });
+
+        return {
+          streamId,
+          threadId: prepared.threadId,
+        };
+      },
+    ),
   );
 
   ipcMain.handle(
-    ipcChannels.createNote,
-    withValidation(createNoteInputSchema, noteCreatedSchema, async ({ workspaceId, filename }) => {
-      const workspace = workspaceService.findById(workspaceId);
-      return noteService.create(workspace.path, filename);
-    }),
-  );
-
-  ipcMain.handle(
-    ipcChannels.searchNotes,
-    withValidation(searchNotesInputSchema, noteSummarySchema.array(), async ({ workspaceId, query }) => {
-      const workspace = workspaceService.findById(workspaceId);
-      return noteService.search(workspace.path, query);
-    }),
-  );
-
-  // — Settings ——————————————————————————————————————————
-
-  ipcMain.handle(
-    ipcChannels.getSettings,
-    withValidation(unknownPayloadSchema, settingsSchema, async () => {
-      return settingsService.get();
-    }),
-  );
-
-  ipcMain.handle(
-    ipcChannels.updateSettings,
-    withValidation(updateSettingsInputSchema, settingsSchema, async ({ settings }) => {
-      return settingsService.update(settings);
+    ipcChannels.interruptTurn,
+    withValidation(interruptTurnInputSchema, interruptTurnResponseSchema, async ({ streamId }) => {
+      return { interrupted: codexAppServerService.interrupt(streamId) };
     }),
   );
 };
