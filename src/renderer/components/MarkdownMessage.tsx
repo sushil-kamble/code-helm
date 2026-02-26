@@ -1,89 +1,74 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
-type Segment =
-  | {
-      type: 'text';
-      content: string;
-    }
-  | {
-      type: 'code';
-      language: string;
-      content: string;
-    };
+type CodeProps = {
+  className?: string;
+  children?: ReactNode;
+};
 
-const CODE_BLOCK_PATTERN = /```([a-zA-Z0-9_-]+)?\n([\s\S]*?)```/g;
+const getCodeLanguage = (className?: string): string => {
+  if (!className) return 'text';
+  const match = /language-([a-zA-Z0-9_-]+)/.exec(className);
+  return match?.[1] ?? 'text';
+};
 
-function parseMessage(content: string): Segment[] {
-  const segments: Segment[] = [];
-  let cursor = 0;
-
-  for (const match of content.matchAll(CODE_BLOCK_PATTERN)) {
-    const index = match.index ?? 0;
-    if (index > cursor) {
-      segments.push({
-        type: 'text',
-        content: content.slice(cursor, index),
-      });
-    }
-
-    segments.push({
-      type: 'code',
-      language: (match[1] ?? 'text').trim() || 'text',
-      content: (match[2] ?? '').replace(/\n$/, ''),
-    });
-
-    cursor = index + match[0].length;
-  }
-
-  if (cursor < content.length) {
-    segments.push({
-      type: 'text',
-      content: content.slice(cursor),
-    });
-  }
-
-  if (segments.length === 0) {
-    return [{ type: 'text', content }];
-  }
-
-  return segments;
-}
+const toCodeString = (children: ReactNode): string => {
+  return String(children ?? '').replace(/\n$/, '');
+};
 
 export const MarkdownMessage = ({ content }: { content: string }) => {
-  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
-  const segments = parseMessage(content);
+  const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
 
-  const copyToClipboard = async (value: string, index: number) => {
+  const copyToClipboard = async (value: string, codeId: string) => {
     await navigator.clipboard.writeText(value);
-    setCopiedIndex(index);
-    window.setTimeout(() => setCopiedIndex(null), 1200);
+    setCopiedCodeId(codeId);
+    window.setTimeout(() => setCopiedCodeId(null), 1200);
   };
 
   return (
     <div className="markdown-message">
-      {segments.map((segment, index) => {
-        if (segment.type === 'text') {
-          return (
-            <p key={`text-${index}`} className="message-text">
-              {segment.content}
-            </p>
-          );
-        }
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          a: ({ href, children }) => (
+            <a href={href} target="_blank" rel="noreferrer">
+              {children}
+            </a>
+          ),
+          code: ({ className, children, ...props }: CodeProps & { inline?: boolean }) => {
+            const rawCode = toCodeString(children);
+            const language = getCodeLanguage(className);
+            const codeId = `${language}-${rawCode.length}-${rawCode.slice(0, 24)}`;
+            const isInline = Boolean(props.inline) || (!className && !rawCode.includes('\n'));
 
-        return (
-          <div key={`code-${index}`} className="message-code-block">
-            <div className="message-code-header">
-              <span>{segment.language}</span>
-              <button type="button" onClick={() => void copyToClipboard(segment.content, index)}>
-                {copiedIndex === index ? 'Copied' : 'Copy'}
-              </button>
-            </div>
-            <pre>
-              <code>{segment.content}</code>
-            </pre>
-          </div>
-        );
-      })}
+            if (isInline) {
+              return <code className="inline-code">{children}</code>;
+            }
+
+            return (
+              <div className="message-code-block">
+                <div className="message-code-header">
+                  <span>{language}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void copyToClipboard(rawCode, codeId);
+                    }}
+                  >
+                    {copiedCodeId === codeId ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <pre>
+                  <code>{rawCode}</code>
+                </pre>
+              </div>
+            );
+          },
+        }}
+      >
+        {content}
+      </ReactMarkdown>
     </div>
   );
 };

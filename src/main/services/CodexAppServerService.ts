@@ -735,6 +735,8 @@ export class CodexAppServerService {
         experimentalRawEvents: false,
         persistExtendedHistory: true,
         cwd,
+        sandbox: 'workspace-write',
+        approvalPolicy: 'on-request',
       });
       const thread = asRecord(result.thread);
       const createdThreadId = asString(thread?.id);
@@ -746,6 +748,8 @@ export class CodexAppServerService {
       await this.request('thread/resume', {
         threadId: activeThreadId,
         cwd,
+        sandbox: 'workspace-write',
+        approvalPolicy: 'on-request',
       });
     }
 
@@ -780,7 +784,7 @@ export class CodexAppServerService {
         threadId: context.threadId,
         input: [{ type: 'text', text: prompt, text_elements: [] }],
         effort: 'low',
-        approvalPolicy: 'never',
+        approvalPolicy: 'on-request',
         cwd,
       });
 

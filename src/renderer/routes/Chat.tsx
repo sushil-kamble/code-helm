@@ -1,24 +1,80 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight, Sparkles } from 'lucide-react';
 import { AppSidebar } from '@/components/Sidebar';
 import { MarkdownMessage } from '@/components/MarkdownMessage';
-import { useCodexChat } from '@/hooks/useCodexChat';
+import {
+  PRE_ASSISTANT_BUCKET_KEY,
+  toAssistantBucketKey,
+  useCodexChat,
+  type CodexActivity,
+} from '@/hooks/useCodexChat';
 import { useChatStore } from '@/state/chatStore';
 import { getErrorMessage } from '@/state/helpers';
 import { useWorkspaceStore } from '@/state/workspaceStore';
 
 const NEAR_BOTTOM_THRESHOLD = 140;
 const SHOW_SCROLL_TO_BOTTOM_THRESHOLD = 220;
-const EMPTY_THREADS: Array<never> = [];
-const EMPTY_THREAD_BUCKET = Object.freeze({
-  data: EMPTY_THREADS,
-  nextCursor: null,
-  loading: false,
-  loaded: false,
-  error: null as string | null,
-});
 
-const isDraftThreadId = (threadId: string | null | undefined): boolean => {
-  return Boolean(threadId && threadId.startsWith('draft:'));
+const isReasoningActivity = (activity: CodexActivity): boolean => {
+  const method = activity.method.toLowerCase();
+  const message = activity.message.toLowerCase();
+  return method.includes('reasoning') || activity.itemType === 'reasoning' || message.startsWith('reasoning');
+};
+
+type HarnessPanelProps = {
+  panelId: string;
+  activities: CodexActivity[];
+  collapsed: boolean;
+  onToggle: (panelId: string) => void;
+};
+
+const HarnessPanel = ({ panelId, activities, collapsed, onToggle }: HarnessPanelProps) => {
+  if (activities.length === 0) {
+    return null;
+  }
+
+  const reasoningCount = activities.filter(isReasoningActivity).length;
+
+  return (
+    <div className="turn-activity-feed">
+      <button
+        type="button"
+        className="activity-toggle"
+        onClick={() => {
+          onToggle(panelId);
+        }}
+      >
+        <span className="activity-toggle-left">
+          <Sparkles size={13} />
+          <span className="activity-title">Harness activity</span>
+          <span className="activity-count">{activities.length}</span>
+          {reasoningCount > 0 ? (
+            <span className="reasoning-badge" aria-label="Reasoning in progress">
+              reasoning
+            </span>
+          ) : null}
+        </span>
+        {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+      </button>
+
+      {!collapsed ? (
+        <div className="activity-list-scroll">
+          <div className="activity-list">
+            {activities.map((activity) => {
+              const reasoning = isReasoningActivity(activity);
+              return (
+                <div key={activity.id} className={`activity-item ${reasoning ? 'reasoning' : ''}`}>
+                  <span className="activity-method">{activity.method}</span>
+                  <span className="activity-message">{activity.message}</span>
+                  {reasoning ? <span className="reasoning-pulse" /> : null}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
 };
 
 const Chat = () => {
@@ -29,16 +85,10 @@ const Chat = () => {
   const importWorkspace = useWorkspaceStore((state) => state.importWorkspace);
   const setActiveWorkspace = useWorkspaceStore((state) => state.setActiveWorkspace);
 
+  const threadsByWorkspace = useChatStore((state) => state.threadsByWorkspace);
+  const activeThreadIdByWorkspace = useChatStore((state) => state.activeThreadIdByWorkspace);
   const loadThreads = useChatStore((state) => state.loadThreads);
   const loadMoreThreads = useChatStore((state) => state.loadMoreThreads);
-
-  const threadBucket = useChatStore((state) => {
-    if (!activeWorkspaceId) {
-      return EMPTY_THREAD_BUCKET;
-    }
-
-    return state.threadsByWorkspace[activeWorkspaceId] ?? EMPTY_THREAD_BUCKET;
-  });
 
   const activeThreadId = useChatStore((state) => {
     if (!activeWorkspaceId) return null;
@@ -47,7 +97,8 @@ const Chat = () => {
 
   const {
     messages,
-    activities,
+    activityBucketsByUserMessageId,
+    assistantOwnerByMessageId,
     threadError,
     isThreadLoading,
     isStreaming,
@@ -61,6 +112,7 @@ const Chat = () => {
   const [input, setInput] = useState('');
   const [bootError, setBootError] = useState<string | null>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+  const [collapsedPanels, setCollapsedPanels] = useState<Record<string, boolean>>({});
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -74,15 +126,23 @@ const Chat = () => {
   );
 
   useEffect(() => {
+    document.title = 'Code Helm';
+  }, []);
+
+  useEffect(() => {
     void loadWorkspaces().catch((error) => {
       setBootError(getErrorMessage(error));
     });
   }, [loadWorkspaces]);
 
   useEffect(() => {
-    if (!activeWorkspaceId) return;
-    void loadThreads(activeWorkspaceId);
-  }, [activeWorkspaceId, loadThreads]);
+    for (const workspace of workspaces) {
+      const bucket = threadsByWorkspace[workspace.id];
+      if (!bucket || (!bucket.loading && !bucket.loaded)) {
+        void loadThreads(workspace.id);
+      }
+    }
+  }, [loadThreads, threadsByWorkspace, workspaces]);
 
   const updateScrollIndicators = useCallback((container: HTMLDivElement) => {
     const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
@@ -127,6 +187,7 @@ const Chat = () => {
       nearBottomRef.current = true;
       setShowScrollToBottom(false);
       previousThreadKeyRef.current = threadKey;
+      setCollapsedPanels({});
       requestAnimationFrame(() => {
         bottomRef.current?.scrollIntoView({ block: 'end', behavior: 'auto' });
       });
@@ -139,7 +200,7 @@ const Chat = () => {
     requestAnimationFrame(() => {
       bottomRef.current?.scrollIntoView({ block: 'end', behavior: 'auto' });
     });
-  }, [messages, isStreaming]);
+  }, [activityBucketsByUserMessageId, isStreaming, messages]);
 
   const resizeComposer = useCallback((textarea: HTMLTextAreaElement | null) => {
     if (!textarea) return;
@@ -186,6 +247,18 @@ const Chat = () => {
     [setActiveWorkspace],
   );
 
+  const togglePanel = useCallback((panelId: string) => {
+    setCollapsedPanels((current) => ({
+      ...current,
+      [panelId]: !(current[panelId] ?? true),
+    }));
+  }, []);
+
+  const isPanelCollapsed = useCallback(
+    (panelId: string) => collapsedPanels[panelId] ?? true,
+    [collapsedPanels],
+  );
+
   const isEmptyState = messages.length === 0 && !isStreaming;
 
   return (
@@ -193,24 +266,21 @@ const Chat = () => {
       <AppSidebar
         workspaces={workspaces}
         activeWorkspaceId={activeWorkspaceId}
+        activeThreadIdByWorkspace={activeThreadIdByWorkspace}
+        threadsByWorkspace={threadsByWorkspace}
         onSelectWorkspace={handleSelectWorkspace}
         onImportWorkspace={handleImportWorkspace}
-        threads={threadBucket.data}
-        threadsLoading={threadBucket.loading}
-        threadsError={threadBucket.error}
-        activeThreadId={activeThreadId}
-        activeThreadIsDraft={isDraftThreadId(activeThreadId)}
-        onSelectThread={(threadId) => {
-          void selectThread(threadId);
+        onSelectThread={(workspaceId, threadId) => {
+          setActiveWorkspace(workspaceId);
+          void selectThread(threadId, workspaceId);
         }}
-        onNewThread={() => {
-          void newThread();
+        onNewThread={(workspaceId) => {
+          setActiveWorkspace(workspaceId);
+          void newThread(workspaceId);
         }}
-        onLoadMoreThreads={() => {
-          if (!activeWorkspaceId) return;
-          void loadMoreThreads(activeWorkspaceId);
+        onLoadMoreThreads={(workspaceId) => {
+          void loadMoreThreads(workspaceId);
         }}
-        hasMoreThreads={Boolean(threadBucket.nextCursor)}
       />
 
       <main className="chat-main">
@@ -243,41 +313,71 @@ const Chat = () => {
             </div>
           ) : (
             <div className="message-column">
-              {activities.length > 0 ? (
-                <div className="activity-feed">
-                  <p className="activity-title">Harness activity</p>
-                  <div className="activity-list">
-                    {activities.slice(-12).map((activity) => (
-                      <div key={activity.id} className="activity-item">
-                        <span className="activity-method">{activity.method}</span>
-                        <span className="activity-message">{activity.message}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
               {messages.map((message, index) => {
                 const isStreamingAssistant =
                   isStreaming && message.role === 'assistant' && index === messages.length - 1;
 
+                const preActivities =
+                  message.role === 'user'
+                    ? (activityBucketsByUserMessageId[message.id]?.[PRE_ASSISTANT_BUCKET_KEY] ?? [])
+                    : [];
+
+                const ownerUserMessageId =
+                  message.role === 'assistant' ? assistantOwnerByMessageId[message.id] ?? null : null;
+                const assistantActivities =
+                  message.role === 'assistant' && ownerUserMessageId
+                    ? (activityBucketsByUserMessageId[ownerUserMessageId]?.[
+                        toAssistantBucketKey(message.id)
+                      ] ?? [])
+                    : [];
+
                 return (
-                  <div key={message.id} className={`message-row ${message.role === 'user' ? 'user' : 'assistant'}`}>
-                    <div className="message-bubble">
-                      {message.role === 'assistant' ? (
-                        message.text || isStreamingAssistant ? (
-                          <>
-                            {message.text ? <MarkdownMessage content={message.text} /> : null}
-                            {isStreamingAssistant && !message.text ? <span className="typing-indicator">Thinking...</span> : null}
-                          </>
-                        ) : null
-                      ) : (
-                        <p className="message-text">{message.text}</p>
-                      )}
+                  <div key={message.id} className={`message-turn ${message.role}`}>
+                    <div className={`message-row ${message.role === 'user' ? 'user' : 'assistant'}`}>
+                      <div className="message-bubble">
+                        {message.role === 'assistant' ? (
+                          message.text || isStreamingAssistant ? (
+                            <>
+                              {message.text ? <MarkdownMessage content={message.text} /> : null}
+                              {isStreamingAssistant && !message.text ? (
+                                <span className="typing-indicator">Thinking...</span>
+                              ) : null}
+                            </>
+                          ) : null
+                        ) : (
+                          <p className="message-text">{message.text}</p>
+                        )}
+                      </div>
                     </div>
+
+                    {message.role === 'user' ? (
+                      <HarnessPanel
+                        panelId={`${message.id}:${PRE_ASSISTANT_BUCKET_KEY}`}
+                        activities={preActivities}
+                        collapsed={isPanelCollapsed(`${message.id}:${PRE_ASSISTANT_BUCKET_KEY}`)}
+                        onToggle={togglePanel}
+                      />
+                    ) : null}
+
+                    {message.role === 'assistant' && ownerUserMessageId ? (
+                      <HarnessPanel
+                        panelId={`${ownerUserMessageId}:${toAssistantBucketKey(message.id)}`}
+                        activities={assistantActivities}
+                        collapsed={isPanelCollapsed(`${ownerUserMessageId}:${toAssistantBucketKey(message.id)}`)}
+                        onToggle={togglePanel}
+                      />
+                    ) : null}
                   </div>
                 );
               })}
+
+              {isStreaming && messages.length > 0 && messages[messages.length - 1]?.role === 'user' ? (
+                <div className="message-row assistant">
+                  <div className="message-bubble">
+                    <span className="typing-indicator">Thinking...</span>
+                  </div>
+                </div>
+              ) : null}
 
               {threadError ? (
                 <div className="chat-error">

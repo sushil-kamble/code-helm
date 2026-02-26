@@ -16,6 +16,7 @@ const codexAppServerService = new CodexAppServerService();
 
 const createMainWindow = (): BrowserWindow => {
   const window = new BrowserWindow({
+    title: 'Code Helm',
     width: 1360,
     height: 860,
     minWidth: 1100,
@@ -49,6 +50,8 @@ const createMainWindow = (): BrowserWindow => {
     void window.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
   }
 
+  window.setTitle('Code Helm');
+
   if (!app.isPackaged) {
     window.webContents.openDevTools({ mode: 'detach' });
   }
@@ -57,6 +60,7 @@ const createMainWindow = (): BrowserWindow => {
 };
 
 app.on('ready', () => {
+  app.setName('Code Helm');
   registerIpcHandlers({ workspaceService, codexAppServerService });
   void codexAppServerService.warmup();
   createMainWindow();

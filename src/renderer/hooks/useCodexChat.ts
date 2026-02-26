@@ -8,6 +8,8 @@ type ActiveStreamContext = {
   streamId: string;
   workspaceId: string;
   threadId: string;
+  userMessageId: string;
+  activityBucketKey: string;
   assistantMessageIdByItemId: Map<string, string>;
   pendingDeltaByItemId: Map<string, string>;
   hasAssistantContent: boolean;
@@ -23,9 +25,16 @@ export type CodexActivity = {
   timestamp: number;
 };
 
+export type TurnActivityBuckets = Record<string, CodexActivity[]>;
+
 const lastPromptByThread = new Map<string, string>();
 const EMPTY_MESSAGES: Array<never> = [];
-const EMPTY_ACTIVITIES: Array<never> = [];
+const EMPTY_ACTIVITY_MAP = Object.freeze({}) as Record<string, TurnActivityBuckets>;
+const EMPTY_ASSISTANT_OWNERS = Object.freeze({}) as Record<string, string>;
+
+export const PRE_ASSISTANT_BUCKET_KEY = 'pre';
+export const toAssistantBucketKey = (assistantMessageId: string): string =>
+  `assistant:${assistantMessageId}`;
 
 const toDraftThreadId = (workspaceId: string): string => `draft:${workspaceId}`;
 const isDraftThreadId = (threadId: string | null | undefined): boolean =>
@@ -54,68 +63,257 @@ export function useCodexChat() {
   });
 
   const [isStreaming, setIsStreaming] = useState(false);
-  const [activitiesByThread, setActivitiesByThread] = useState<
-    Record<string, CodexActivity[]>
+  const [activityBucketsByThreadByUserMessage, setActivityBucketsByThreadByUserMessage] = useState<
+    Record<string, Record<string, TurnActivityBuckets>>
   >({});
+  const [assistantOwnerByThread, setAssistantOwnerByThread] = useState<Record<string, Record<string, string>>>({});
   const activeStreamRef = useRef<ActiveStreamContext | null>(null);
 
-  const ensureAssistantMessage = useCallback((context: ActiveStreamContext, itemId: string): string => {
-    const existing = context.assistantMessageIdByItemId.get(itemId);
-    if (existing) {
-      return existing;
-    }
+  const initializeTurnActivities = useCallback((threadId: string, userMessageId: string) => {
+    setActivityBucketsByThreadByUserMessage((current) => {
+      const threadBuckets = { ...(current[threadId] ?? {}) };
+      const turnBuckets: TurnActivityBuckets = {
+        [PRE_ASSISTANT_BUCKET_KEY]: [],
+        ...(threadBuckets[userMessageId] ?? {}),
+      };
 
-    const messageId = `assistant-${itemId}-${Date.now()}`;
-    context.assistantMessageIdByItemId.set(itemId, messageId);
-    useChatStore.getState().appendMessage(context.threadId, { id: messageId, role: 'assistant', text: '' });
-    return messageId;
-  }, []);
-
-  const flushPendingDelta = useCallback((context: ActiveStreamContext) => {
-    if (context.pendingDeltaByItemId.size === 0) {
-      context.rafId = null;
-      return;
-    }
-
-    const store = useChatStore.getState();
-    for (const [itemId, delta] of context.pendingDeltaByItemId.entries()) {
-      if (!delta) continue;
-      const assistantMessageId = ensureAssistantMessage(context, itemId);
-      store.updateMessageText(context.threadId, assistantMessageId, (text) => `${text}${delta}`);
-    }
-
-    context.pendingDeltaByItemId.clear();
-    context.rafId = null;
-  }, [ensureAssistantMessage]);
-
-  const removeEmptyAssistantMessages = useCallback((context: ActiveStreamContext) => {
-    const store = useChatStore.getState();
-    const messages = store.messagesByThread[context.threadId] ?? [];
-    const idsToRemove = new Set(
-      Array.from(context.assistantMessageIdByItemId.values()).filter((messageId) => {
-        const message = messages.find((entry) => entry.id === messageId);
-        return Boolean(message && message.role === 'assistant' && !message.text.trim());
-      }),
-    );
-
-    for (const messageId of idsToRemove) {
-      store.removeMessage(context.threadId, messageId);
-    }
-  }, []);
-
-  const pushActivity = useCallback((threadId: string, activity: Omit<CodexActivity, 'id' | 'timestamp'>) => {
-    setActivitiesByThread((current) => ({
-      ...current,
-      [threadId]: [
-        ...(current[threadId] ?? []),
-        {
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          timestamp: Date.now(),
-          ...activity,
+      return {
+        ...current,
+        [threadId]: {
+          ...threadBuckets,
+          [userMessageId]: turnBuckets,
         },
-      ].slice(-100),
-    }));
+      };
+    });
   }, []);
+
+  const moveTurnActivities = useCallback((fromThreadId: string, toThreadId: string, userMessageId: string) => {
+    if (fromThreadId === toThreadId) return;
+
+    setActivityBucketsByThreadByUserMessage((current) => {
+      const fromThreadBuckets = { ...(current[fromThreadId] ?? {}) };
+      const toThreadBuckets = { ...(current[toThreadId] ?? {}) };
+      const moved = fromThreadBuckets[userMessageId] ?? { [PRE_ASSISTANT_BUCKET_KEY]: [] };
+
+      delete fromThreadBuckets[userMessageId];
+      toThreadBuckets[userMessageId] = moved;
+
+      return {
+        ...current,
+        [fromThreadId]: fromThreadBuckets,
+        [toThreadId]: toThreadBuckets,
+      };
+    });
+
+    setAssistantOwnerByThread((current) => {
+      const fromOwners = { ...(current[fromThreadId] ?? {}) };
+      const toOwners = { ...(current[toThreadId] ?? {}) };
+
+      for (const [assistantMessageId, ownerUserMessageId] of Object.entries(fromOwners)) {
+        if (ownerUserMessageId !== userMessageId) continue;
+        delete fromOwners[assistantMessageId];
+        toOwners[assistantMessageId] = ownerUserMessageId;
+      }
+
+      return {
+        ...current,
+        [fromThreadId]: fromOwners,
+        [toThreadId]: toOwners,
+      };
+    });
+  }, []);
+
+  const clearTurnActivities = useCallback((threadId: string, userMessageId: string) => {
+    setActivityBucketsByThreadByUserMessage((current) => {
+      const threadBuckets = { ...(current[threadId] ?? {}) };
+      delete threadBuckets[userMessageId];
+
+      return {
+        ...current,
+        [threadId]: threadBuckets,
+      };
+    });
+
+    setAssistantOwnerByThread((current) => {
+      const owners = { ...(current[threadId] ?? {}) };
+      for (const [assistantMessageId, ownerUserMessageId] of Object.entries(owners)) {
+        if (ownerUserMessageId === userMessageId) {
+          delete owners[assistantMessageId];
+        }
+      }
+
+      return {
+        ...current,
+        [threadId]: owners,
+      };
+    });
+  }, []);
+
+  const pushActivity = useCallback(
+    (
+      threadId: string,
+      userMessageId: string,
+      bucketKey: string,
+      activity: Omit<CodexActivity, 'id' | 'timestamp'>,
+    ) => {
+      setActivityBucketsByThreadByUserMessage((current) => {
+        const threadBuckets = { ...(current[threadId] ?? {}) };
+        const turnBuckets: TurnActivityBuckets = {
+          [PRE_ASSISTANT_BUCKET_KEY]: [],
+          ...(threadBuckets[userMessageId] ?? {}),
+        };
+
+        const nextActivities = [
+          ...(turnBuckets[bucketKey] ?? []),
+          {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            timestamp: Date.now(),
+            ...activity,
+          },
+        ].slice(-120);
+
+        return {
+          ...current,
+          [threadId]: {
+            ...threadBuckets,
+            [userMessageId]: {
+              ...turnBuckets,
+              [bucketKey]: nextActivities,
+            },
+          },
+        };
+      });
+    },
+    [],
+  );
+
+  const ensureAssistantMessage = useCallback(
+    (context: ActiveStreamContext, itemId: string, options?: { switchActivityBucket?: boolean }): string => {
+      const existing = context.assistantMessageIdByItemId.get(itemId);
+      if (existing) {
+        if (options?.switchActivityBucket) {
+          context.activityBucketKey = toAssistantBucketKey(existing);
+        }
+        return existing;
+      }
+
+      const messageId = `assistant-${itemId}-${Date.now()}`;
+      context.assistantMessageIdByItemId.set(itemId, messageId);
+      useChatStore.getState().appendMessage(context.threadId, { id: messageId, role: 'assistant', text: '' });
+
+      setAssistantOwnerByThread((current) => ({
+        ...current,
+        [context.threadId]: {
+          ...(current[context.threadId] ?? {}),
+          [messageId]: context.userMessageId,
+        },
+      }));
+
+      setActivityBucketsByThreadByUserMessage((current) => {
+        const threadBuckets = { ...(current[context.threadId] ?? {}) };
+        const turnBuckets: TurnActivityBuckets = {
+          [PRE_ASSISTANT_BUCKET_KEY]: [],
+          ...(threadBuckets[context.userMessageId] ?? {}),
+        };
+        const bucketKey = toAssistantBucketKey(messageId);
+
+        return {
+          ...current,
+          [context.threadId]: {
+            ...threadBuckets,
+            [context.userMessageId]: {
+              ...turnBuckets,
+              [bucketKey]: turnBuckets[bucketKey] ?? [],
+            },
+          },
+        };
+      });
+
+      if (options?.switchActivityBucket) {
+        context.activityBucketKey = toAssistantBucketKey(messageId);
+      }
+
+      return messageId;
+    },
+    [],
+  );
+
+  const removeAssistantBucket = useCallback(
+    (threadId: string, userMessageId: string, assistantMessageId: string) => {
+      setActivityBucketsByThreadByUserMessage((current) => {
+        const threadBuckets = { ...(current[threadId] ?? {}) };
+        const turnBuckets = { ...(threadBuckets[userMessageId] ?? {}) };
+        delete turnBuckets[toAssistantBucketKey(assistantMessageId)];
+
+        return {
+          ...current,
+          [threadId]: {
+            ...threadBuckets,
+            [userMessageId]: {
+              [PRE_ASSISTANT_BUCKET_KEY]: turnBuckets[PRE_ASSISTANT_BUCKET_KEY] ?? [],
+              ...turnBuckets,
+            },
+          },
+        };
+      });
+    },
+    [],
+  );
+
+  const unregisterAssistantMessage = useCallback((threadId: string, assistantMessageId: string) => {
+    setAssistantOwnerByThread((current) => {
+      const owners = { ...(current[threadId] ?? {}) };
+      delete owners[assistantMessageId];
+
+      return {
+        ...current,
+        [threadId]: owners,
+      };
+    });
+  }, []);
+
+  const flushPendingDelta = useCallback(
+    (context: ActiveStreamContext) => {
+      if (context.pendingDeltaByItemId.size === 0) {
+        context.rafId = null;
+        return;
+      }
+
+      const store = useChatStore.getState();
+      for (const [itemId, delta] of context.pendingDeltaByItemId.entries()) {
+        if (!delta) continue;
+        const assistantMessageId = ensureAssistantMessage(context, itemId, { switchActivityBucket: true });
+        store.updateMessageText(context.threadId, assistantMessageId, (text) => `${text}${delta}`);
+      }
+
+      context.pendingDeltaByItemId.clear();
+      context.rafId = null;
+    },
+    [ensureAssistantMessage],
+  );
+
+  const removeEmptyAssistantMessages = useCallback(
+    (context: ActiveStreamContext) => {
+      const store = useChatStore.getState();
+      const threadMessages = store.messagesByThread[context.threadId] ?? [];
+      const owners = assistantOwnerByThread[context.threadId] ?? {};
+
+      const idsToRemove = Array.from(context.assistantMessageIdByItemId.values()).filter((messageId) => {
+        const message = threadMessages.find((entry) => entry.id === messageId);
+        return Boolean(message && message.role === 'assistant' && !message.text.trim());
+      });
+
+      for (const messageId of idsToRemove) {
+        store.removeMessage(context.threadId, messageId);
+        const ownerUserMessageId = owners[messageId];
+        if (ownerUserMessageId) {
+          removeAssistantBucket(context.threadId, ownerUserMessageId, messageId);
+        }
+        unregisterAssistantMessage(context.threadId, messageId);
+      }
+    },
+    [assistantOwnerByThread, removeAssistantBucket, unregisterAssistantMessage],
+  );
 
   const closeStream = useCallback(() => {
     const context = activeStreamRef.current;
@@ -141,18 +339,19 @@ export function useCodexChat() {
       switch (event.type) {
         case 'item_started': {
           if (event.itemType === 'agentMessage') {
-            ensureAssistantMessage(context, event.itemId);
+            ensureAssistantMessage(context, event.itemId, { switchActivityBucket: false });
           }
           break;
         }
 
         case 'assistant_delta': {
-          ensureAssistantMessage(context, event.itemId);
+          ensureAssistantMessage(context, event.itemId, { switchActivityBucket: true });
           context.pendingDeltaByItemId.set(
             event.itemId,
             `${context.pendingDeltaByItemId.get(event.itemId) ?? ''}${event.delta}`,
           );
           context.hasAssistantContent = true;
+
           if (context.rafId === null) {
             context.rafId = window.requestAnimationFrame(() => {
               const currentContext = activeStreamRef.current;
@@ -166,7 +365,9 @@ export function useCodexChat() {
         }
 
         case 'assistant_final': {
-          const assistantMessageId = ensureAssistantMessage(context, event.itemId);
+          const assistantMessageId = ensureAssistantMessage(context, event.itemId, {
+            switchActivityBucket: true,
+          });
           context.pendingDeltaByItemId.delete(event.itemId);
           context.hasAssistantContent = true;
           store.updateMessageText(context.threadId, assistantMessageId, () => event.text);
@@ -174,7 +375,7 @@ export function useCodexChat() {
         }
 
         case 'activity': {
-          pushActivity(context.threadId, {
+          pushActivity(context.threadId, context.userMessageId, context.activityBucketKey, {
             method: event.method,
             message: event.message,
             itemId: event.itemId,
@@ -271,6 +472,7 @@ export function useCodexChat() {
       }
 
       const userMessageId = `user-${Date.now()}`;
+      initializeTurnActivities(threadId, userMessageId);
 
       store.setThreadError(threadId, null);
       store.appendMessage(threadId, { id: userMessageId, role: 'user', text: prompt });
@@ -284,6 +486,7 @@ export function useCodexChat() {
 
         if (threadId !== ack.threadId) {
           store.moveThreadMessages(threadId, ack.threadId);
+          moveTurnActivities(threadId, ack.threadId, userMessageId);
           threadId = ack.threadId;
           store.setActiveThread(workspaceId, threadId);
         }
@@ -292,6 +495,8 @@ export function useCodexChat() {
           streamId: ack.streamId,
           workspaceId,
           threadId,
+          userMessageId,
+          activityBucketKey: PRE_ASSISTANT_BUCKET_KEY,
           assistantMessageIdByItemId: new Map<string, string>(),
           pendingDeltaByItemId: new Map<string, string>(),
           hasAssistantContent: false,
@@ -303,11 +508,12 @@ export function useCodexChat() {
 
         void store.loadThreads(workspaceId);
       } catch (error) {
+        clearTurnActivities(threadId, userMessageId);
         store.setThreadError(threadId, getErrorMessage(error));
         closeStream();
       }
     },
-    [activeWorkspaceId, closeStream, stop],
+    [activeWorkspaceId, clearTurnActivities, closeStream, initializeTurnActivities, moveTurnActivities, stop],
   );
 
   const retry = useCallback(async () => {
@@ -327,34 +533,43 @@ export function useCodexChat() {
       currentMessages.pop();
     }
 
+    let removedUserMessageId: string | null = null;
     if (currentMessages.length > 0 && currentMessages[currentMessages.length - 1]?.role === 'user') {
+      removedUserMessageId = currentMessages[currentMessages.length - 1]?.id ?? null;
       currentMessages.pop();
     }
 
     store.setThreadMessages(activeThreadId, currentMessages);
     store.setThreadError(activeThreadId, null);
 
-    await sendMessage(prompt);
-  }, [activeThreadId, isStreaming, sendMessage]);
-
-  const newThread = useCallback(async () => {
-    const workspaceId = activeWorkspaceId;
-    if (!workspaceId) return;
-
-    if (activeStreamRef.current) {
-      await stop();
+    if (removedUserMessageId) {
+      clearTurnActivities(activeThreadId, removedUserMessageId);
     }
 
-    const draftThreadId = toDraftThreadId(workspaceId);
-    const store = useChatStore.getState();
-    store.setActiveThread(workspaceId, draftThreadId);
-    store.setThreadMessages(draftThreadId, []);
-    store.setThreadError(draftThreadId, null);
-  }, [activeWorkspaceId, stop]);
+    await sendMessage(prompt);
+  }, [activeThreadId, clearTurnActivities, isStreaming, sendMessage]);
+
+  const newThread = useCallback(
+    async (workspaceIdOverride?: string) => {
+      const workspaceId = workspaceIdOverride ?? activeWorkspaceId;
+      if (!workspaceId) return;
+
+      if (activeStreamRef.current) {
+        await stop();
+      }
+
+      const draftThreadId = toDraftThreadId(workspaceId);
+      const store = useChatStore.getState();
+      store.setActiveThread(workspaceId, draftThreadId);
+      store.setThreadMessages(draftThreadId, []);
+      store.setThreadError(draftThreadId, null);
+    },
+    [activeWorkspaceId, stop],
+  );
 
   const selectThread = useCallback(
-    async (threadId: string) => {
-      const workspaceId = activeWorkspaceId;
+    async (threadId: string, workspaceIdOverride?: string) => {
+      const workspaceId = workspaceIdOverride ?? activeWorkspaceId;
       if (!workspaceId) {
         return;
       }
@@ -374,16 +589,22 @@ export function useCodexChat() {
     [activeWorkspaceId, stop],
   );
 
-  const activities = useMemo(() => {
-    if (!activeThreadId) return EMPTY_ACTIVITIES;
-    return activitiesByThread[activeThreadId] ?? EMPTY_ACTIVITIES;
-  }, [activeThreadId, activitiesByThread]);
+  const activityBucketsByUserMessageId = useMemo(() => {
+    if (!activeThreadId) return EMPTY_ACTIVITY_MAP;
+    return activityBucketsByThreadByUserMessage[activeThreadId] ?? EMPTY_ACTIVITY_MAP;
+  }, [activeThreadId, activityBucketsByThreadByUserMessage]);
+
+  const assistantOwnerByMessageId = useMemo(() => {
+    if (!activeThreadId) return EMPTY_ASSISTANT_OWNERS;
+    return assistantOwnerByThread[activeThreadId] ?? EMPTY_ASSISTANT_OWNERS;
+  }, [activeThreadId, assistantOwnerByThread]);
 
   return useMemo(
     () => ({
       activeThreadId,
       messages,
-      activities,
+      activityBucketsByUserMessageId,
+      assistantOwnerByMessageId,
       threadError,
       isThreadLoading,
       isStreaming,
@@ -396,7 +617,8 @@ export function useCodexChat() {
     [
       activeThreadId,
       messages,
-      activities,
+      activityBucketsByUserMessageId,
+      assistantOwnerByMessageId,
       threadError,
       isThreadLoading,
       isStreaming,
