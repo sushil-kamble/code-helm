@@ -8,18 +8,21 @@ import {
   SidebarTrigger,
 } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { getErrorMessage, useAppStore } from '@/state/useAppStore';
+import { useWorkspaceStore } from '@/state/workspaceStore';
+import { useSettingsStore } from '@/state/settingsStore';
+import { getErrorMessage } from '@/state/helpers';
 
 const App = () => {
-  const initialized = useAppStore((state) => state.initialized);
-  const settings = useAppStore((state) => state.settings);
-  const bootstrap = useAppStore((state) => state.bootstrap);
+  const initialized = useWorkspaceStore((state) => state.initialized);
+  const bootstrap = useWorkspaceStore((state) => state.bootstrap);
+  const settings = useSettingsStore((state) => state.settings);
+  const loadSettings = useSettingsStore((state) => state.loadSettings);
 
   useEffect(() => {
-    void bootstrap().catch((error) => {
+    void Promise.all([bootstrap(), loadSettings()]).catch((error) => {
       toast.error(getErrorMessage(error));
     });
-  }, [bootstrap]);
+  }, [bootstrap, loadSettings]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', settings.theme === 'dark');

@@ -16,7 +16,7 @@ import {
   workspaceSchema,
   type ScratchpadApi,
   type StructuredError,
-} from '../../shared/ipcSchemas';
+} from '../shared/ipcSchemas';
 
 const toStructuredError = (error: unknown): StructuredError => {
   if (error instanceof Error) {

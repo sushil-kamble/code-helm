@@ -15,13 +15,14 @@ import {
   SidebarRail,
 } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
-import { useAppStore, getErrorMessage } from '@/state/useAppStore';
+import { useWorkspaceStore } from '@/state/workspaceStore';
+import { getErrorMessage } from '@/state/helpers';
 import { cn } from '@/lib/utils';
 
 export const AppSidebar = () => {
   const navigate = useNavigate();
-  const workspaces = useAppStore((state) => state.workspaces);
-  const addWorkspace = useAppStore((state) => state.addWorkspace);
+  const workspaces = useWorkspaceStore((state) => state.workspaces);
+  const addWorkspace = useWorkspaceStore((state) => state.addWorkspace);
 
   const handleAddWorkspace = async (): Promise<void> => {
     try {

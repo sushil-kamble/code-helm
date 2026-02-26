@@ -5,23 +5,26 @@ import { NoteEditor } from '@/components/NoteEditor';
 import { NoteList } from '@/components/NoteList';
 import { TopBar } from '@/components/TopBar';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { getErrorMessage, useAppStore } from '@/state/useAppStore';
+import { useWorkspaceStore } from '@/state/workspaceStore';
+import { useNoteStore } from '@/state/noteStore';
+import { getErrorMessage } from '@/state/helpers';
 
 const Workspace = () => {
   const { workspaceId } = useParams<{ workspaceId: string }>();
 
-  const workspaces = useAppStore((state) => state.workspaces);
-  const notesByWorkspace = useAppStore((state) => state.notesByWorkspace);
-  const selectedByWorkspace = useAppStore((state) => state.selectedNoteIdByWorkspace);
-  const draftsByWorkspace = useAppStore((state) => state.draftsByWorkspace);
-  const searchByWorkspace = useAppStore((state) => state.searchByWorkspace);
+  const workspaces = useWorkspaceStore((state) => state.workspaces);
 
-  const refreshNotes = useAppStore((state) => state.refreshNotes);
-  const setSearchQuery = useAppStore((state) => state.setSearchQuery);
-  const selectNote = useAppStore((state) => state.selectNote);
-  const createNote = useAppStore((state) => state.createNote);
-  const saveSelectedNote = useAppStore((state) => state.saveSelectedNote);
-  const updateDraft = useAppStore((state) => state.updateDraft);
+  const notesByWorkspace = useNoteStore((state) => state.notesByWorkspace);
+  const selectedByWorkspace = useNoteStore((state) => state.selectedNoteIdByWorkspace);
+  const draftsByWorkspace = useNoteStore((state) => state.draftsByWorkspace);
+  const searchByWorkspace = useNoteStore((state) => state.searchByWorkspace);
+
+  const refreshNotes = useNoteStore((state) => state.refreshNotes);
+  const setSearchQuery = useNoteStore((state) => state.setSearchQuery);
+  const selectNote = useNoteStore((state) => state.selectNote);
+  const createNote = useNoteStore((state) => state.createNote);
+  const saveSelectedNote = useNoteStore((state) => state.saveSelectedNote);
+  const updateDraft = useNoteStore((state) => state.updateDraft);
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);

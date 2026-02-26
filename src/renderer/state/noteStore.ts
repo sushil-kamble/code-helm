@@ -1,95 +1,25 @@
 import { create } from 'zustand';
-import type {
-  NoteSummary,
-  Settings,
-  SettingsUpdate,
-  Workspace,
-} from '../../../shared/ipcSchemas';
+import type { NoteSummary } from '../../shared/ipcSchemas';
 
-interface ScratchpadBridgeError extends Error {
-  code?: string;
-  details?: unknown;
-}
-
-interface AppState {
-  initialized: boolean;
-  workspaces: Workspace[];
-  settings: Settings;
+interface NoteState {
   notesByWorkspace: Record<string, NoteSummary[]>;
   selectedNoteIdByWorkspace: Record<string, string | null>;
   draftsByWorkspace: Record<string, Record<string, string>>;
   searchByWorkspace: Record<string, string>;
-  bootstrap: () => Promise<void>;
-  addWorkspace: () => Promise<Workspace | null>;
+
   refreshNotes: (workspaceId: string) => Promise<void>;
   setSearchQuery: (workspaceId: string, query: string) => void;
   selectNote: (workspaceId: string, noteId: string) => Promise<void>;
   updateDraft: (workspaceId: string, noteId: string, content: string) => void;
   createNote: (workspaceId: string, filename: string) => Promise<void>;
   saveSelectedNote: (workspaceId: string) => Promise<void>;
-  updateSettings: (settings: SettingsUpdate) => Promise<void>;
 }
 
-const defaultSettings: Settings = {
-  openAtLogin: false,
-  theme: 'light',
-};
-
-const getBridgeErrorCode = (error: unknown): string | undefined => {
-  if (error && typeof error === 'object' && 'code' in error) {
-    return (error as ScratchpadBridgeError).code;
-  }
-
-  return undefined;
-};
-
-export const getErrorMessage = (error: unknown): string => {
-  if (error instanceof Error) {
-    return error.message;
-  }
-
-  return 'Unexpected error';
-};
-
-export const useAppStore = create<AppState>((set, get) => ({
-  initialized: false,
-  workspaces: [],
-  settings: defaultSettings,
+export const useNoteStore = create<NoteState>((set, get) => ({
   notesByWorkspace: {},
   selectedNoteIdByWorkspace: {},
   draftsByWorkspace: {},
   searchByWorkspace: {},
-
-  bootstrap: async () => {
-    const [workspaces, settings] = await Promise.all([
-      window.scratchpad.getWorkspaces(),
-      window.scratchpad.getSettings(),
-    ]);
-
-    set({
-      initialized: true,
-      workspaces,
-      settings,
-    });
-  },
-
-  addWorkspace: async () => {
-    try {
-      const workspace = await window.scratchpad.selectWorkspace();
-
-      set((state) => ({
-        workspaces: [workspace, ...state.workspaces.filter((item) => item.id !== workspace.id)],
-      }));
-
-      return workspace;
-    } catch (error) {
-      if (getBridgeErrorCode(error) === 'USER_CANCELED') {
-        return null;
-      }
-
-      throw error;
-    }
-  },
 
   refreshNotes: async (workspaceId) => {
     const query = get().searchByWorkspace[workspaceId] ?? '';
@@ -178,10 +108,5 @@ export const useAppStore = create<AppState>((set, get) => ({
     const draft = get().draftsByWorkspace[workspaceId]?.[selectedNoteId] ?? '';
     await window.scratchpad.saveNote(workspaceId, selectedNoteId, draft);
     await get().refreshNotes(workspaceId);
-  },
-
-  updateSettings: async (settingsUpdate) => {
-    const settings = await window.scratchpad.updateSettings(settingsUpdate);
-    set({ settings });
   },
 }));

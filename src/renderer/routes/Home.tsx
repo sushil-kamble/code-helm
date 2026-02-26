@@ -4,11 +4,12 @@ import { FolderPlusIcon } from 'lucide-react';
 import { TopBar } from '@/components/TopBar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { getErrorMessage, useAppStore } from '@/state/useAppStore';
+import { useWorkspaceStore } from '@/state/workspaceStore';
+import { getErrorMessage } from '@/state/helpers';
 
 const Home = () => {
   const navigate = useNavigate();
-  const addWorkspace = useAppStore((state) => state.addWorkspace);
+  const addWorkspace = useWorkspaceStore((state) => state.addWorkspace);
 
   const handleAddWorkspace = async (): Promise<void> => {
     try {

@@ -1,11 +1,21 @@
 import { app, BrowserWindow, shell } from 'electron';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
-import { registerIpcHandlers } from './ipc';
+import { StorageService } from './services/StorageService';
+import { WorkspaceService } from './services/WorkspaceService';
+import { NoteService } from './services/NoteService';
+import { SettingsService } from './services/SettingsService';
+import { registerIpcHandlers } from './ipc/handlers';
 
 if (started) {
   app.quit();
 }
+
+// — Service initialization ——————————————————————————————
+const storageService = new StorageService();
+const workspaceService = new WorkspaceService(storageService);
+const noteService = new NoteService();
+const settingsService = new SettingsService(storageService);
 
 const createMainWindow = (): BrowserWindow => {
   const window = new BrowserWindow({
@@ -50,7 +60,7 @@ const createMainWindow = (): BrowserWindow => {
 };
 
 app.on('ready', () => {
-  registerIpcHandlers();
+  registerIpcHandlers({ workspaceService, noteService, settingsService });
   createMainWindow();
 });
 

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { z } from 'zod';
 import { FileIcon, FilePlus2Icon } from 'lucide-react';
-import type { NoteSummary } from '../../../shared/ipcSchemas';
+import type { NoteSummary } from '../../shared/ipcSchemas';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';

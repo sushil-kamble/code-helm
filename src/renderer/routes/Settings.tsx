@@ -5,11 +5,12 @@ import { TopBar } from '@/components/TopBar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
-import { getErrorMessage, useAppStore } from '@/state/useAppStore';
+import { useSettingsStore } from '@/state/settingsStore';
+import { getErrorMessage } from '@/state/helpers';
 
 const Settings = () => {
-  const settings = useAppStore((state) => state.settings);
-  const updateSettings = useAppStore((state) => state.updateSettings);
+  const settings = useSettingsStore((state) => state.settings);
+  const updateSettings = useSettingsStore((state) => state.updateSettings);
   const [saving, setSaving] = useState(false);
 
   const handleUpdate = async (payload: { openAtLogin?: boolean; theme?: 'light' | 'dark' }) => {
