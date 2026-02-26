@@ -1,0 +1,114 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: "IBM Plex Sans", "Avenir Next", "Segoe UI", sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  --radius: 0.75rem;
+  --background: oklch(0.99 0.006 93.6);
+  --foreground: oklch(0.18 0.022 260.5);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.18 0.022 260.5);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.18 0.022 260.5);
+  --primary: oklch(0.3 0.078 244);
+  --primary-foreground: oklch(0.98 0.005 244);
+  --secondary: oklch(0.94 0.013 255);
+  --secondary-foreground: oklch(0.26 0.034 255);
+  --muted: oklch(0.95 0.01 255);
+  --muted-foreground: oklch(0.5 0.03 255);
+  --accent: oklch(0.93 0.033 210);
+  --accent-foreground: oklch(0.23 0.07 250);
+  --destructive: oklch(0.61 0.22 27.5);
+  --destructive-foreground: oklch(0.98 0 0);
+  --border: oklch(0.89 0.015 258);
+  --input: oklch(0.91 0.012 258);
+  --ring: oklch(0.72 0.06 245);
+  --sidebar: oklch(0.96 0.013 252);
+  --sidebar-foreground: oklch(0.22 0.03 258);
+  --sidebar-primary: oklch(0.3 0.078 244);
+  --sidebar-primary-foreground: oklch(0.98 0.005 244);
+  --sidebar-accent: oklch(0.91 0.03 236);
+  --sidebar-accent-foreground: oklch(0.2 0.045 250);
+  --sidebar-border: oklch(0.86 0.02 255);
+  --sidebar-ring: oklch(0.7 0.08 245);
+}
+
+.dark {
+  --background: oklch(0.18 0.02 255);
+  --foreground: oklch(0.97 0.01 260);
+  --card: oklch(0.23 0.022 258);
+  --card-foreground: oklch(0.97 0.01 260);
+  --popover: oklch(0.23 0.022 258);
+  --popover-foreground: oklch(0.97 0.01 260);
+  --primary: oklch(0.89 0.025 246);
+  --primary-foreground: oklch(0.26 0.05 246);
+  --secondary: oklch(0.3 0.02 258);
+  --secondary-foreground: oklch(0.95 0.015 255);
+  --muted: oklch(0.29 0.016 258);
+  --muted-foreground: oklch(0.73 0.018 256);
+  --accent: oklch(0.35 0.04 242);
+  --accent-foreground: oklch(0.95 0.016 252);
+  --destructive: oklch(0.68 0.18 22);
+  --destructive-foreground: oklch(0.97 0.01 10);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 16%);
+  --ring: oklch(0.56 0.04 250);
+  --sidebar: oklch(0.22 0.02 258);
+  --sidebar-foreground: oklch(0.96 0.012 255);
+  --sidebar-primary: oklch(0.62 0.13 254);
+  --sidebar-primary-foreground: oklch(0.98 0.006 254);
+  --sidebar-accent: oklch(0.32 0.04 243);
+  --sidebar-accent-foreground: oklch(0.95 0.013 248);
+  --sidebar-border: oklch(1 0 0 / 12%);
+  --sidebar-ring: oklch(0.55 0.05 248);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+
+  #root {
+    min-height: 100vh;
+  }
+}
